@@ -1,4 +1,4 @@
-name: rustyubunt
+name: rustyubuno
 
 on:
   workflow_dispatch:
@@ -7,60 +7,85 @@ permissions:
   contents: read
 
 jobs:
-  setup-gui-runner:
+  setup-rustdesk-headless:
     runs-on: ubuntu-latest
     env:
-      USERNAME: runner
-      PASSWORD: runner
       RUSTDESK_PASSWORD: ZaadTech2026
 
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Ensure runner user has sudo
+      - name: Install Dependencies (Xorg Dummy + XFCE + RustDesk)
         run: |
-          echo "${USERNAME}:${PASSWORD}" | sudo chpasswd
-          echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/${USERNAME}
-
-      - name: Install XFCE + RustDesk
-        run: |
-          echo ">>> Installing lightweight XFCE Desktop..."
+          echo ">>> Installing Xorg virtual display driver and a minimal desktop..."
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xfce4 xfce4-goodies xorg dbus-x11 xserver-xorg-video-dummy wget
-
-          # set up xfce user
-          echo "startxfce4" | sudo tee /home/${USERNAME}/.xsession
-          sudo chown ${USERNAME}:${USERNAME} /home/${USERNAME}/.xsession
-
-          # make xrdb use xfce
-          echo "exec startxfce4" | sudo tee /etc/skel/.xsession
-          echo "startxfce4" | sudo tee /etc/skel/.xinitrc
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            xserver-xorg-video-dummy \
+            xserver-xorg-core \
+            xfce4 \
+            xfce4-goodies \
+            dbus-x11 \
+            wget curl
 
           echo ">>> Downloading and installing RustDesk..."
           wget -q "https://github.com/rustdesk/rustdesk/releases/download/1.3.1/rustdesk-1.3.1-x86_64.deb" -O /tmp/rustdesk.deb
           sudo apt-get install -y -qq /tmp/rustdesk.deb
 
-      - name: Configure RustDesk
+      - name: Configure Virtual Display (Xorg Dummy Driver)
         run: |
-          echo ">>> Configuring RustDesk for unattended access..."
-          sudo rustdesk --password "${RUSTDESK_PASSWORD}"
-          sudo rustdesk --option approve-mode password
-          sudo rustdesk --option verification-method use-permanent-password
-          sudo rustdesk --option allow-linux-headless Y
+          echo ">>> Creating a virtual 1920x1080 display..."
+          sudo tee /etc/X11/xorg.conf > /dev/null << 'EOF'
+          Section "Device"
+              Identifier "DummyDevice"
+              Driver "dummy"
+              VideoRam 256000
+          EndSection
 
-          sudo systemctl enable --now rustdesk
+          Section "Screen"
+              Identifier "DummyScreen"
+              Device "DummyDevice"
+              Monitor "DummyMonitor"
+              DefaultDepth 24
+              SubSection "Display"
+                  Depth 24
+                  Modes "1920x1080"
+              EndSubSection
+          EndSection
+
+          Section "Monitor"
+              Identifier "DummyMonitor"
+              HorizSync 30-70
+              VertRefresh 50-75
+          EndSection
+          EOF
+
+          sudo systemctl restart lightdm || sudo systemctl restart gdm3 || sudo startx &
+          sleep 10
+
+      - name: Configure & Start RustDesk Service
+        run: |
+          echo ">>> Setting permanent password and enabling headless mode..."
+          sudo rustdesk --password "${RUSTDESK_PASSWORD}"
+          sudo rustdesk --option allow-linux-headless Y
+          sudo rustdesk --option verification-method use-permanent-password
+          sudo rustdesk --option approve-mode password
+
+          sudo systemctl daemon-reload
+          sudo systemctl enable rustdesk
           sudo systemctl restart rustdesk
           sleep 10
 
-      - name: Connection Info + Keep Alive
+      - name: Retrieve RustDesk ID & Show Connection Info
         run: |
-          RD_ID=$(sudo rustdesk --get-id || echo "NOT_READY")
+          RD_ID=$(sudo rustdesk --get-id)
           echo "=== FINAL CONNECTION INFO ==="
           echo "RustDesk ID: ${RD_ID}"
           echo "Password: ${RUSTDESK_PASSWORD}"
           echo
-          echo ">>> Connect with RustDesk using the ID and Password above."
+          echo ">>> Open RustDesk on your device and connect using the ID and Password above."
+          echo ">>> The session will be accepted automatically without approval."
           echo ">>> Keeping runner alive..."
+
+      - name: Keep Alive
+        run: |
           while true; do
             sleep 600
           done

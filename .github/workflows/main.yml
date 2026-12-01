@@ -1,4 +1,4 @@
-name: rustyubuno
+name: Setup RustDesk Headless Runner (Xorg Dummy + XFCE)
 
 on:
   workflow_dispatch:
@@ -60,6 +60,20 @@ jobs:
           sudo systemctl restart lightdm || sudo systemctl restart gdm3 || sudo startx &
           sleep 10
 
+      - name: Configure LightDM Autologin for XFCE
+        run: |
+          echo ">>> Enabling automatic login to XFCE for user 'runner'..."
+          sudo mkdir -p /etc/lightdm
+          sudo tee /etc/lightdm/lightdm.conf > /dev/null << 'EOF'
+          [Seat:*]
+          autologin-user=runner
+          autologin-user-timeout=0
+          autologin-session=xfce
+          user-session=xfce
+          EOF
+          sudo systemctl restart lightdm || true
+          sleep 5
+
       - name: Configure & Start RustDesk Service
         run: |
           echo ">>> Setting permanent password and enabling headless mode..."
@@ -81,7 +95,7 @@ jobs:
           echo "Password: ${RUSTDESK_PASSWORD}"
           echo
           echo ">>> Open RustDesk on your device and connect using the ID and Password above."
-          echo ">>> The session will be accepted automatically without approval."
+          echo ">>> The session will be accepted automatically and you should see the XFCE desktop."
           echo ">>> Keeping runner alive..."
 
       - name: Keep Alive

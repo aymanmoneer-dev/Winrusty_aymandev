@@ -1,4 +1,4 @@
-name: ubontrusty
+name: rustyubunt
 
 on:
   workflow_dispatch:
@@ -7,47 +7,60 @@ permissions:
   contents: read
 
 jobs:
-  rustdesk-headless:
+  setup-gui-runner:
     runs-on: ubuntu-latest
     env:
-      RUSTDESK_PASSWORD: "ZaadTech2026"
+      USERNAME: runner
+      PASSWORD: runner
+      RUSTDESK_PASSWORD: ZaadTech2026
 
     steps:
-      - name: Install Dependencies
-        run: |
-          sudo apt-get update -qq -o Acquire::Retries=3
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-            -o Acquire::Retries=3 \
-            xserver-xorg-video-dummy \
-            xserver-xorg-core \
-            xfce4 \
-            dbus-x11 \
-            wget curl
+      - uses: actions/checkout@v4
 
+      - name: Ensure runner user has sudo
+        run: |
+          echo "${USERNAME}:${PASSWORD}" | sudo chpasswd
+          echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/${USERNAME}
+
+      - name: Install XFCE + RustDesk
+        run: |
+          echo ">>> Installing lightweight XFCE Desktop..."
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xfce4 xfce4-goodies xorg dbus-x11 xserver-xorg-video-dummy wget
+
+          # set up xfce user
+          echo "startxfce4" | sudo tee /home/${USERNAME}/.xsession
+          sudo chown ${USERNAME}:${USERNAME} /home/${USERNAME}/.xsession
+
+          # make xrdb use xfce
+          echo "exec startxfce4" | sudo tee /etc/skel/.xsession
+          echo "startxfce4" | sudo tee /etc/skel/.xinitrc
+
+          echo ">>> Downloading and installing RustDesk..."
           wget -q "https://github.com/rustdesk/rustdesk/releases/download/1.3.1/rustdesk-1.3.1-x86_64.deb" -O /tmp/rustdesk.deb
-          sudo apt-get install -y /tmp/rustdesk.deb
+          sudo apt-get install -y -qq /tmp/rustdesk.deb
 
       - name: Configure RustDesk
         run: |
-          sudo rustdesk --password "ZaadTech2026"
+          echo ">>> Configuring RustDesk for unattended access..."
+          sudo rustdesk --password "${RUSTDESK_PASSWORD}"
           sudo rustdesk --option approve-mode password
           sudo rustdesk --option verification-method use-permanent-password
           sudo rustdesk --option allow-linux-headless Y
-          sudo systemctl daemon-reload
-          sudo systemctl enable rustdesk
+
+          sudo systemctl enable --now rustdesk
           sudo systemctl restart rustdesk
-          sleep 15
+          sleep 10
 
-      - name: Print Connection Info
+      - name: Connection Info + Keep Alive
         run: |
-          RD_ID=$(sudo rustdesk --get-id)
-          echo "=== CONNECTION DETAILS ==="
+          RD_ID=$(sudo rustdesk --get-id || echo "NOT_READY")
+          echo "=== FINAL CONNECTION INFO ==="
           echo "RustDesk ID: ${RD_ID}"
-          echo "Password: ZaadTech2026"
-          echo "=========================="
-
-      - name: Keep Alive
-        run: |
+          echo "Password: ${RUSTDESK_PASSWORD}"
+          echo
+          echo ">>> Connect with RustDesk using the ID and Password above."
+          echo ">>> Keeping runner alive..."
           while true; do
             sleep 600
           done

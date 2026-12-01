@@ -1,4 +1,4 @@
-name: RustDesk Headless Runner
+name: ubontirusty
 
 on:
   workflow_dispatch:

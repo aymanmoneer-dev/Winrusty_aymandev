@@ -1,4 +1,4 @@
-name: ubontirust
+name: RustDesk Headless Runner
 
 on:
   workflow_dispatch:
@@ -7,15 +7,14 @@ permissions:
   contents: read
 
 jobs:
-  setup-rustdesk-headless:
+  rustdesk-headless:
     runs-on: ubuntu-latest
     env:
-      RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
+      RUSTDESK_PASSWORD: "ZaadTech@2026!"
 
     steps:
-      - name: Install Dependencies (Xorg Dummy + XFCE + RustDesk)
+      - name: Install Dependencies
         run: |
-          echo ">>> Installing Xorg virtual display driver and a minimal desktop..."
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
             xserver-xorg-video-dummy \
@@ -25,64 +24,27 @@ jobs:
             dbus-x11 \
             wget curl
 
-          echo ">>> Downloading and installing RustDesk..."
           wget -q "https://github.com/rustdesk/rustdesk/releases/download/1.3.1/rustdesk-1.3.1-x86_64.deb" -O /tmp/rustdesk.deb
           sudo apt-get install -y -qq /tmp/rustdesk.deb
 
-      - name: Configure Virtual Display (Xorg Dummy Driver)
+      - name: Configure RustDesk
         run: |
-          echo ">>> Creating a virtual 1920x1080 display..."
-          sudo tee /etc/X11/xorg.conf > /dev/null << 'EOF'
-          Section "Device"
-              Identifier "DummyDevice"
-              Driver "dummy"
-              VideoRam 256000
-          EndSection
-
-          Section "Screen"
-              Identifier "DummyScreen"
-              Device "DummyDevice"
-              Monitor "DummyMonitor"
-              DefaultDepth 24
-              SubSection "Display"
-                  Depth 24
-                  Modes "1920x1080"
-              EndSubSection
-          EndSection
-
-          Section "Monitor"
-              Identifier "DummyMonitor"
-              HorizSync 30-70
-              VertRefresh 50-75
-          EndSection
-          EOF
-
-          # بدء خدمة العرض (Xorg) باستخدام الإعداد الوهمي
-          sudo systemctl restart lightdm || sudo systemctl restart gdm3 || sudo startx &
-          sleep 10
-
-      - name: Configure & Start RustDesk Service
-        run: |
-          echo ">>> Setting permanent password and enabling headless mode..."
-          sudo rustdesk --password "${RUSTDESK_PASSWORD}"
-          sudo rustdesk --option allow-linux-headless Y
+          sudo rustdesk --password "ZaadTech@2026!"
+          sudo rustdesk --option approve-mode password
           sudo rustdesk --option verification-method use-permanent-password
-
+          sudo rustdesk --option allow-linux-headless Y
           sudo systemctl daemon-reload
           sudo systemctl enable rustdesk
           sudo systemctl restart rustdesk
-          sleep 10
+          sleep 15
 
-      - name: Retrieve RustDesk ID & Show Connection Info
+      - name: Print Connection Info
         run: |
           RD_ID=$(sudo rustdesk --get-id)
-          echo "=== FINAL CONNECTION INFO ==="
+          echo "=== CONNECTION DETAILS ==="
           echo "RustDesk ID: ${RD_ID}"
-          echo "Password: (the value of your RUSTDESK_PASSWORD secret)"
-          echo
-          echo ">>> Open RustDesk on your device and connect using the ID above."
-          echo ">>> This method uses only RustDesk (no Tailscale, no xrdp)."
-          echo ">>> Keeping runner alive..."
+          echo "Password: ZaadTech@2026!"
+          echo "=========================="
 
       - name: Keep Alive
         run: |

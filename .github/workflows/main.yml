@@ -1,4 +1,4 @@
-name: Setup RustDesk Headless Runner (Xorg Dummy + XFCE)
+name: ubunorust
 
 on:
   workflow_dispatch:
@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RUSTDESK_PASSWORD: ZaadTech2026
+      RUNNER_USER: runner
+      RUNNER_PASSWORD: ZaadTech2026
 
     steps:
       - name: Install Dependencies (Xorg Dummy + XFCE + RustDesk)
@@ -62,30 +64,67 @@ jobs:
 
       - name: Configure LightDM Autologin for XFCE
         run: |
-          echo ">>> Enabling automatic login to XFCE for user 'runner'..."
-          sudo mkdir -p /etc/lightdm
-          sudo tee /etc/lightdm/lightdm.conf > /dev/null << 'EOF'
+          echo ">>> Setting runner user password..."
+          echo "${RUNNER_USER}:${RUNNER_PASSWORD}" | sudo chpasswd
+
+          echo ">>> Enabling automatic login to XFCE for user '${RUNNER_USER}'..."
+          sudo mkdir -p /etc/lightdm/lightdm.conf.d
+          sudo tee /etc/lightdm/lightdm.conf.d/50-autologin.conf > /dev/null << EOF
           [Seat:*]
-          autologin-user=runner
+          autologin-user=${RUNNER_USER}
           autologin-user-timeout=0
           autologin-session=xfce
           user-session=xfce
+          greeter-session=lightdm-gtk-greeter
           EOF
+
           sudo systemctl restart lightdm || true
-          sleep 5
+          sleep 10
 
       - name: Configure & Start RustDesk Service
         run: |
-          echo ">>> Setting permanent password and enabling headless mode..."
-          sudo rustdesk --password "${RUSTDESK_PASSWORD}"
-          sudo rustdesk --option allow-linux-headless Y
-          sudo rustdesk --option verification-method use-permanent-password
-          sudo rustdesk --option approve-mode password
+          echo ">>> Stopping RustDesk service..."
+          sudo systemctl stop rustdesk || true
+          sleep 2
 
+          CONFIG_DIR="/root/.config/rustdesk"
+          CONFIG_FILE="${CONFIG_DIR}/RustDesk.toml"
+          sudo mkdir -p "${CONFIG_DIR}"
+          sudo touch "${CONFIG_FILE}"
+
+          echo ">>> Writing password directly into RustDesk config file..."
+          if sudo grep -qi "^password" "${CONFIG_FILE}"; then
+            sudo sed -i "s|^password = .*|password = '${RUSTDESK_PASSWORD}'|" "${CONFIG_FILE}"
+          else
+            echo "password = '${RUSTDESK_PASSWORD}'" | sudo tee -a "${CONFIG_FILE}"
+          fi
+
+          echo ">>> Writing verification options directly into config file..."
+          for OPT in "allow-linux-headless = 'Y'" "verification-method = 'use-permanent-password'" "approve-mode = 'password'"; do
+            KEY=$(echo "$OPT" | cut -d' ' -f1)
+            if sudo grep -qi "^${KEY}" "${CONFIG_FILE}"; then
+              sudo sed -i "s|^${KEY} = .*|${OPT}|" "${CONFIG_FILE}"
+            else
+              echo "${OPT}" | sudo tee -a "${CONFIG_FILE}"
+            fi
+          done
+
+          echo "=========================================="
+          echo ">>> FINAL CONFIG FILE CONTENTS:"
+          sudo cat "${CONFIG_FILE}"
+          echo "=========================================="
+          echo ">>> Password line check:"
+          sudo grep -i "^password" "${CONFIG_FILE}" || echo "!!! PASSWORD MISSING !!!"
+          echo "=========================================="
+
+          echo ">>> Starting RustDesk service..."
           sudo systemctl daemon-reload
           sudo systemctl enable rustdesk
-          sudo systemctl restart rustdesk
+          sudo systemctl start rustdesk
           sleep 10
+
+          echo ">>> Service status:"
+          sudo systemctl is-active rustdesk || true
 
       - name: Retrieve RustDesk ID & Show Connection Info
         run: |
@@ -95,7 +134,7 @@ jobs:
           echo "Password: ${RUSTDESK_PASSWORD}"
           echo
           echo ">>> Open RustDesk on your device and connect using the ID and Password above."
-          echo ">>> The session will be accepted automatically and you should see the XFCE desktop."
+          echo ">>> The session will be accepted automatically without approval."
           echo ">>> Keeping runner alive..."
 
       - name: Keep Alive

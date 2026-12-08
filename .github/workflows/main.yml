@@ -1,144 +1,49 @@
-name: ubunorust
+name: donuim
 
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
-  setup-rustdesk-headless:
-    runs-on: ubuntu-latest
-    env:
-      RUSTDESK_PASSWORD: ZaadTech2026
-      RUNNER_USER: runner
-      RUNNER_PASSWORD: ZaadTech2026
-
+  run-rustdesk:
+    runs-on: windows-latest
     steps:
-      - name: Install Dependencies (Xorg Dummy + XFCE + RustDesk)
+      - name: Install RustDesk
+        shell: powershell
         run: |
-          echo ">>> Installing Xorg virtual display driver and a minimal desktop..."
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-            xserver-xorg-video-dummy \
-            xserver-xorg-core \
-            xfce4 \
-            xfce4-goodies \
-            dbus-x11 \
-            wget curl
+          $rdUrl = "https://github.com/rustdesk/rustdesk/releases/download/1.3.1/rustdesk-1.3.1-x86_64.msi"
+          $installerPath = "$env:TEMP\rustdesk.msi"
+          Invoke-WebRequest -Uri $rdUrl -OutFile $installerPath
+          Start-Process msiexec.exe -ArgumentList "/i", "`"$installerPath`"", "/quiet", "/norestart" -Wait
 
-          echo ">>> Downloading and installing RustDesk..."
-          wget -q "https://github.com/rustdesk/rustdesk/releases/download/1.3.1/rustdesk-1.3.1-x86_64.deb" -O /tmp/rustdesk.deb
-          sudo apt-get install -y -qq /tmp/rustdesk.deb
+          & "C:\Program Files\RustDesk\rustdesk.exe" --password "zaad_tech2071"
 
-      - name: Configure Virtual Display (Xorg Dummy Driver)
+          Start-Sleep -Seconds 5
+          & "C:\Program Files\RustDesk\rustdesk.exe" --get-id | Out-File -FilePath "$env:TEMP\id.txt"
+          $rdID = (Get-Content "$env:TEMP\id.txt").Trim()
+          "RUSTDESK_ID=$rdID" | Out-File -Append $env:GITHUB_ENV
+
+      - name: Configure Firewall
+        shell: powershell
         run: |
-          echo ">>> Creating a virtual 1920x1080 display..."
-          sudo tee /etc/X11/xorg.conf > /dev/null << 'EOF'
-          Section "Device"
-              Identifier "DummyDevice"
-              Driver "dummy"
-              VideoRam 256000
-          EndSection
+          netsh advfirewall firewall add rule name="RustDesk-TCP" dir=in action=allow protocol=TCP localport=21115-21119
+          netsh advfirewall firewall add rule name="RustDesk-UDP" dir=in action=allow protocol=UDP localport=21116
 
-          Section "Screen"
-              Identifier "DummyScreen"
-              Device "DummyDevice"
-              Monitor "DummyMonitor"
-              DefaultDepth 24
-              SubSection "Display"
-                  Depth 24
-                  Modes "1920x1080"
-              EndSubSection
-          EndSection
-
-          Section "Monitor"
-              Identifier "DummyMonitor"
-              HorizSync 30-70
-              VertRefresh 50-75
-          EndSection
-          EOF
-
-          sudo systemctl restart lightdm || sudo systemctl restart gdm3 || sudo startx &
-          sleep 10
-
-      - name: Configure LightDM Autologin for XFCE
+      - name: Runner Status & Keep Alive
+        shell: powershell
         run: |
-          echo ">>> Setting runner user password..."
-          echo "${RUNNER_USER}:${RUNNER_PASSWORD}" | sudo chpasswd
+          $endTime = (Get-Date).AddHours(6)
+          Write-Host "Thanks to ZaadTech Team for this perfect work"
+          Write-Host "Download the ZaadTech app for more technical contents"
+          Write-Host "https://zaadapp.tech"
+          Write-Host "..................................."
 
-          echo ">>> Enabling automatic login to XFCE for user '${RUNNER_USER}'..."
-          sudo mkdir -p /etc/lightdm/lightdm.conf.d
-          sudo tee /etc/lightdm/lightdm.conf.d/50-autologin.conf > /dev/null << EOF
-          [Seat:*]
-          autologin-user=${RUNNER_USER}
-          autologin-user-timeout=0
-          autologin-session=xfce
-          user-session=xfce
-          greeter-session=lightdm-gtk-greeter
-          EOF
+          Write-Host "================================"
+          Write-Host "CONNECTION DETAILS:"
+          Write-Host "RustDesk ID: $env:RUSTDESK_ID"
+          Write-Host "Password: zaad_tech209"
+          Write-Host "================================"
 
-          sudo systemctl restart lightdm || true
-          sleep 10
-
-      - name: Configure & Start RustDesk Service
-        run: |
-          echo ">>> Stopping RustDesk service..."
-          sudo systemctl stop rustdesk || true
-          sleep 2
-
-          CONFIG_DIR="/root/.config/rustdesk"
-          CONFIG_FILE="${CONFIG_DIR}/RustDesk.toml"
-          sudo mkdir -p "${CONFIG_DIR}"
-          sudo touch "${CONFIG_FILE}"
-
-          echo ">>> Writing password directly into RustDesk config file..."
-          if sudo grep -qi "^password" "${CONFIG_FILE}"; then
-            sudo sed -i "s|^password = .*|password = '${RUSTDESK_PASSWORD}'|" "${CONFIG_FILE}"
-          else
-            echo "password = '${RUSTDESK_PASSWORD}'" | sudo tee -a "${CONFIG_FILE}"
-          fi
-
-          echo ">>> Writing verification options directly into config file..."
-          for OPT in "allow-linux-headless = 'Y'" "verification-method = 'use-permanent-password'" "approve-mode = 'password'"; do
-            KEY=$(echo "$OPT" | cut -d' ' -f1)
-            if sudo grep -qi "^${KEY}" "${CONFIG_FILE}"; then
-              sudo sed -i "s|^${KEY} = .*|${OPT}|" "${CONFIG_FILE}"
-            else
-              echo "${OPT}" | sudo tee -a "${CONFIG_FILE}"
-            fi
-          done
-
-          echo "=========================================="
-          echo ">>> FINAL CONFIG FILE CONTENTS:"
-          sudo cat "${CONFIG_FILE}"
-          echo "=========================================="
-          echo ">>> Password line check:"
-          sudo grep -i "^password" "${CONFIG_FILE}" || echo "!!! PASSWORD MISSING !!!"
-          echo "=========================================="
-
-          echo ">>> Starting RustDesk service..."
-          sudo systemctl daemon-reload
-          sudo systemctl enable rustdesk
-          sudo systemctl start rustdesk
-          sleep 10
-
-          echo ">>> Service status:"
-          sudo systemctl is-active rustdesk || true
-
-      - name: Retrieve RustDesk ID & Show Connection Info
-        run: |
-          RD_ID=$(sudo rustdesk --get-id)
-          echo "=== FINAL CONNECTION INFO ==="
-          echo "RustDesk ID: ${RD_ID}"
-          echo "Password: ${RUSTDESK_PASSWORD}"
-          echo
-          echo ">>> Open RustDesk on your device and connect using the ID and Password above."
-          echo ">>> The session will be accepted automatically without approval."
-          echo ">>> Keeping runner alive..."
-
-      - name: Keep Alive
-        run: |
-          while true; do
-            sleep 600
-          done
+          while ((Get-Date) -lt $endTime) {
+              Write-Host "Status: Online | ID: $env:RUSTDESK_ID | $(Get-Date)"
+              Start-Sleep -Seconds 60
+          }
